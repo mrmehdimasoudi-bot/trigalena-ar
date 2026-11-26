@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>La Trigaleña AR</title>
+<script src="https://cdn.jsdelivr.net/npm/aframe@1.5.0/dist/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+<style>
+  body{margin:0;font-family:system-ui,Tahoma,sans-serif}
+  .ui{position:fixed;z-index:10}
+  #hint{top:12px;left:12px;right:12px;background:rgba(0,0,0,.6);color:#fff;padding:8px 12px;border-radius:10px;text-align:center;font-size:14px}
+  #listBtn{bottom:16px;right:16px;background:#e53935;color:#fff;border:0;border-radius:24px;padding:12px 18px;font-size:15px}
+  #card,#list{left:0;right:0;bottom:0;background:#fff;color:#222;border-radius:18px 18px 0 0;padding:18px;box-shadow:0 -4px 20px rgba(0,0,0,.3);display:none;max-height:70vh;overflow:auto}
+  #card .pct{display:inline-block;background:#e53935;color:#fff;border-radius:10px;padding:4px 12px;font-weight:700;font-size:20px}
+  #card h2{margin:8px 0 4px}
+  #card p{margin:4px 0;font-size:15px}
+  .row{display:flex;gap:8px;margin-top:12px}
+  .row a,.close{flex:1;text-align:center;padding:10px;border-radius:10px;background:#eee;color:#222;text-decoration:none;border:0;font-size:15px}
+  .row a.main{background:#25a244;color:#fff}
+  #list .item{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
+</style>
+</head>
+<body>
+
+<div id="hint" class="ui">دوربین را روی نقشه بگیرید و روی نشان‌های تخفیف بزنید</div>
+<button id="listBtn" class="ui">فهرست تخفیف‌ها</button>
+<div id="card" class="ui"></div>
+<div id="list" class="ui"></div>
+
+<a-scene mindar-image="imageTargetSrc: ./map.mind; maxTrack: 1;" color-space="sRGB"
+         renderer="colorManagement: true, physicallyCorrectLights"
+         vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+  <a-camera position="0 0 0" look-controls="enabled: false"
+            cursor="fuse: false; rayOrigin: mouse;" raycaster="far: 10000; objects: .clickable"></a-camera>
+  <a-entity id="target" mindar-image-target="targetIndex: 0"></a-entity>
+</a-scene>
+
+<script>
+// داده‌ها: u و v مختصات نسبی روی تصویر نقشه (u از چپ، v از بالا؛ هر دو ۰ تا ۱)
+// ۱۰ کسب‌وکار فرضی برای تست. بعداً با داده واقعی جایگزین کنید یا از JSON/سرور بخوانید.
+const MAP_RATIO = 20 / 30; // ارتفاع / عرض نقشه چاپی
+const BUSINESSES = [
+  {name:"نان‌پزی پان دورادو", pct:20, u:0.563, v:0.415, until:"2026-12-31", address:"Calle 131 با Av. 89", hours:"۶ تا ۱۹", phone:"+582415550101", note:"روی همه نان‌های تازه و شیرینی"},
+  {name:"کافه میچلنا", pct:15, u:0.446, v:0.511, until:"2027-01-15", address:"Av. Arturo Michelena با Calle 129", hours:"۷ تا ۲۱", phone:"+582415550102", note:"روی قهوه و کیک"},
+  {name:"میوه‌فروشی فروتاس", pct:10, u:0.573, v:0.292, until:"2026-12-24", address:"Calle 132، کنار Av. 89A", hours:"۸ تا ۱۹", phone:"+582415550103", note:"برای خرید بالای ۱۰ دلار"},
+  {name:"فروشگاه ابزار لا اسکینا", pct:25, u:0.558, v:0.658, until:"2027-02-28", address:"Calle 127 با Av. 89", hours:"۸ تا ۱۷", phone:"+582415550104", note:"روی ابزار دستی"},
+  {name:"آرایشگاه استیلو ۸۸", pct:30, u:0.699, v:0.504, until:"2027-01-31", address:"Av. 88 Cabrales، نزدیک Calle 129A", hours:"۹ تا ۱۸", phone:"+582415550105", note:"روی کوتاهی و رنگ مو"},
+  {name:"بستنی‌فروشی بایا", pct:15, u:0.751, v:0.563, until:"2027-03-15", address:"نزدیک Bahía Blanca", hours:"۱۲ تا ۲۲", phone:"+582415550106", note:"روی بستنی‌های دوقلو"},
+  {name:"لوازم‌التحریر ال سابر", pct:20, u:0.773, v:0.240, until:"2027-01-20", address:"نزدیک Escuela Patria Soberana", hours:"۸ تا ۱۸", phone:"+582415550107", note:"روی دفتر و لوازم مدرسه"},
+  {name:"پیتزا تریگال", pct:25, u:0.773, v:0.658, until:"2026-12-31", address:"Calle 126، نزدیک Av. 87", hours:"۱۱ تا ۲۳", phone:"+582415550108", note:"روی پیتزای متوسط و بزرگ"},
+  {name:"دامپزشکی ماسکوتاس", pct:10, u:0.502, v:0.610, until:"2027-02-10", address:"Calle 128", hours:"۹ تا ۱۹", phone:"+582415550109", note:"روی ویزیت و واکسن"},
+  {name:"باشگاه ورزشی میچلنا", pct:30, u:0.476, v:0.898, until:"2027-01-10", address:"Av. Arturo Michelena، نزدیک Calle 125A", hours:"۶ تا ۲۱", phone:"+582415550110", note:"روی اشتراک ماهانه"}
+];
+
+const active = BUSINESSES.filter(b => !b.until || new Date(b.until + "T23:59:59") >= new Date());
+const $ = id => document.getElementById(id);
+const fa = s => String(s).replace(/\d/g, d => "۰۱۲۳۴۵۶۷۸۹"[d]);
+
+function closeAll(){ $("card").style.display = "none"; $("list").style.display = "none"; }
+
+function showCard(b){
+  $("list").style.display = "none";
+  const card = $("card");
+  card.innerHTML = `
+    <span class="pct">${fa(b.pct)}٪ تخفیف</span>
+    <h2>${b.name}</h2>
+    <p>${b.note || ""}</p>
+    <p>📍 ${b.address}</p>
+    <p>🕒 ${b.hours}</p>
+    <p>⏳ اعتبار تا ${b.until || "—"}</p>
+    <div class="row">
+      <a class="main" href="tel:${b.phone}">تماس</a>
+      <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.name + " " + b.address)}" target="_blank" rel="noopener">مسیر</a>
+      <button class="close">بستن</button>
+    </div>`;
+  card.style.display = "block";
+  card.querySelector(".close").onclick = closeAll;
+}
+
+function showList(){
+  $("card").style.display = "none";
+  const list = $("list");
+  list.innerHTML = active.map((b, i) =>
+    `<div class="item" data-i="${i}"><span>${b.name}</span><b>${fa(b.pct)}٪</b></div>`).join("") +
+    `<div class="row"><button class="close">بستن</button></div>`;
+  list.style.display = "block";
+  list.querySelectorAll(".item").forEach(el => el.onclick = () => showCard(active[el.dataset.i]));
+  list.querySelector(".close").onclick = closeAll;
+}
+$("listBtn").onclick = showList;
+
+// ساخت نشان‌های سه‌بعدی روی نقشه (در MindAR عرض هدف = ۱ و مبدأ مرکز نقشه است)
+const target = $("target");
+active.forEach(b => {
+  const g = document.createElement("a-entity");
+  g.setAttribute("position", `${b.u - 0.5} ${(0.5 - b.v) * MAP_RATIO} 0`);
+
+  const stem = document.createElement("a-cylinder");
+  stem.setAttribute("radius", "0.0025");
+  stem.setAttribute("height", "0.05");
+  stem.setAttribute("rotation", "90 0 0");
+  stem.setAttribute("position", "0 0 0.025");
+  stem.setAttribute("color", "#444");
+
+  const badge = document.createElement("a-cylinder");
+  badge.setAttribute("class", "clickable");
+  badge.setAttribute("radius", "0.04");
+  badge.setAttribute("height", "0.014");
+  badge.setAttribute("rotation", "90 0 0");
+  badge.setAttribute("position", "0 0 0.057");
+  badge.setAttribute("color", b.pct >= 25 ? "#d81b60" : "#e53935");
+  badge.setAttribute("animation", "property: scale; to: 1.12 1.12 1.12; dir: alternate; dur: 900; loop: true; easing: easeInOutSine");
+  badge.addEventListener("click", () => showCard(b));
+
+  const txt = document.createElement("a-text");
+  txt.setAttribute("value", b.pct + "%");
+  txt.setAttribute("align", "center");
+  txt.setAttribute("color", "#fff");
+  txt.setAttribute("width", "0.34");
+  txt.setAttribute("position", "0 0 0.066");
+
+  g.append(stem, badge, txt);
+  target.appendChild(g);
+});
+</script>
+</body>
+</html>
